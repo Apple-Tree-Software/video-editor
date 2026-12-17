@@ -9,7 +9,7 @@
  * clip starts and released once it is well past.
  */
 
-import { DEFAULT_FONT_FAMILY, revealLines, textFrame, type FontChoice } from "./text";
+import { DEFAULT_FONT_FAMILY, fontFaceRequests, revealLines, textFrame, type FontChoice } from "./text";
 import { activeClips, assetOf, clipEnd, fadeFactor, filterString, sourceTime, timelineEnd, type Asset, type Clip, type Timeline, type TextStyle, type Track } from "./timeline";
 
 export interface Canvasish {
@@ -58,6 +58,7 @@ export class VideoEngine {
   timeline: Timeline = { assets: [], tracks: [] };
   private fonts = new Map<string, FontChoice>();
   private fontsAsked = new Set<string>();
+  private facesAdded = new Set<string>();
   /** Where each clip was last drawn (canvas pixels), for picking one on the preview. Drawing order. */
   private drawn: { clipId: string; x: number; y: number; w: number; h: number }[] = [];
   onTime: (ms: number) => void = () => {};
@@ -76,6 +77,17 @@ export class VideoEngine {
   /** The fonts titles may name (`text.font`). */
   setFonts(fonts: readonly FontChoice[]): void {
     this.fonts = new Map(fonts.map((f) => [f.id, f]));
+    // Files the host hands over are registered (not fetched yet): the first title that uses one, or fontsReady before an
+    // export, loads it, so the preview and the exported video draw with the same file.
+    if (typeof FontFace !== "undefined" && typeof document !== "undefined" && document.fonts) {
+      for (const r of fontFaceRequests(fonts)) {
+        const k = `${r.family}|${r.weight}|${r.style}|${r.source}`;
+        if (this.facesAdded.has(k)) continue;
+        this.facesAdded.add(k);
+        try { document.fonts.add(new FontFace(r.family, r.source, { weight: r.weight, style: r.style })); } catch { /* the fallback draws */ }
+      }
+      this.fontsAsked.clear();
+    }
     if (!this.playing) void this.renderAt(this.now);
   }
 

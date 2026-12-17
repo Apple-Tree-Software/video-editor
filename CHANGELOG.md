@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+- **Fonts as files.** `FontChoice.faces` (`{ url, weight?, style? }[]`): the editor registers one FontFace per same-origin file
+  under the first family of `family` (the stack's font library declares `bf-<slug>`), loads it when a title first uses it and
+  before every export (`fontsReady`), so preview and export draw with the same files. A host that loads its own stylesheet needs
+  nothing new. New helpers `fontFaceRequests` and `primaryFamily`; addresses are quoted into `url("...")`.
+
 ## 0.6.0
 - **Drawing over the preview.** `stageOverlay?: (frame: StageFrame) => ReactNode` (and
   `onStageFrame?: (frame, layer) => void`) on `<VideoEditor>`: a layer kept exactly over the

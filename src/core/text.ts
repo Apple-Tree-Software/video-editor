@@ -17,6 +17,38 @@ export interface FontChoice {
   category: FontCategory;
   /** The font has a bold weight of its own (otherwise the browser thickens it). */
   bold?: boolean;
+  /**
+   * Same-origin files the editor loads itself (FontFace API), one per weight and style, registered under the first family of
+   * `family`. Without it the host loads the font (a stylesheet) or it is installed.
+   */
+  faces?: FontFaceFile[];
+}
+
+export interface FontFaceFile {
+  url: string;
+  /** 1 to 1000 (default 400). */
+  weight?: number;
+  style?: "normal" | "italic";
+}
+
+/** The first family of a CSS font-family list, unquoted. */
+export function primaryFamily(family: string): string {
+  return (family.split(",")[0] ?? "").trim().replace(/^['"]|['"]$/g, "");
+}
+
+/** The FontFace objects a set of fonts asks for: family, `url("...")` source (quoted), weight and style. */
+export function fontFaceRequests(fonts: readonly FontChoice[]): { family: string; source: string; weight: string; style: string }[] {
+  const out: { family: string; source: string; weight: string; style: string }[] = [];
+  for (const f of fonts) {
+    const family = primaryFamily(f.family);
+    if (!family) continue;
+    for (const face of f.faces ?? []) {
+      if (!face?.url) continue;
+      const w = typeof face.weight === "number" && face.weight >= 1 && face.weight <= 1000 ? String(Math.round(face.weight)) : "400";
+      out.push({ family, source: `url(${JSON.stringify(face.url)})`, weight: w, style: face.style === "italic" ? "italic" : "normal" });
+    }
+  }
+  return out;
 }
 
 export interface NamedColour {

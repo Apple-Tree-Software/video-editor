@@ -59,3 +59,17 @@ describe("the playhead", () => {
     expect(nearestEdge(tl, 2000, 100)).toBeNull();
   });
 });
+
+describe("host font files", () => {
+  it("asks for one FontFace per face, under the first family, with a quoted source", async () => {
+    const { fontFaceRequests, primaryFamily } = await import("../src/core/text");
+    expect(primaryFamily("'bf-band', serif")).toBe("bf-band");
+    expect(fontFaceRequests([
+      { id: "band", label: "Band", family: '"bf-band", Georgia, serif', category: "serif", faces: [{ url: "/f/a.woff2" }, { url: "/f/b.woff2", weight: 700, style: "italic" }] },
+      { id: "system", label: "System", family: "system-ui", category: "sans" },
+    ])).toEqual([
+      { family: "bf-band", source: 'url("/f/a.woff2")', weight: "400", style: "normal" },
+      { family: "bf-band", source: 'url("/f/b.woff2")', weight: "700", style: "italic" },
+    ]);
+  });
+});
