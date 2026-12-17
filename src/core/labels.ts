@@ -124,6 +124,8 @@ export const DEFAULT_LABELS = {
   editingTools: "Editing tools",
   undo: "Undo",
   redo: "Redo",
+  undoNamed: "Undo: {name}",
+  redoNamed: "Redo: {name}",
   split: "Split",
   splitHelp: "Split the clip at the playhead",
   deleteClip: "Delete",

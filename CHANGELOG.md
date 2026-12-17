@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0
+- **Drawing over the preview.** `stageOverlay?: (frame: StageFrame) => ReactNode` (and
+  `onStageFrame?: (frame, layer) => void`) on `<VideoEditor>`: a layer kept exactly over the
+  displayed picture (not the letterbox) by a `ResizeObserver` and on project size changes; it ignores
+  the pointer unless a child opts in (`ve-stage__interactive`); placed through the CSSOM, so it works
+  under a strict CSP. The web component moves `slot="stage-overlay"` children into it, exposes
+  `stageOverlayLayer` and `stageFrame`, and fires `ve-stage-frame`.
+- **`applyProject(project, { asUndoStep, label })`** on the handle and the web component: changes the
+  open project (title, size, frame rate, timeline) in place, as one undo step (default) or clearing
+  the history. Keeps the playhead (clamped), zoom and selection; saves like any edit.
+- The title, size and frame rate now live in the editor's state (`EditorState.meta`, the `meta` and
+  `apply` actions); history entries are `HistoryEntry` objects (`{ timeline, meta?, label? }`), not
+  bare timelines. Undo and Redo show the step's label as a tooltip (`undoNamed`, `redoNamed`).
+- `containRect` in the core: where a picture shows when fitted into a box.
+- The README says plainly that export runs in real time and needs the tab in the foreground.
+- A browser check (`npm run browser-check`, `demo/`) under a strict CSP; vitest 5.1.2 (npm audit clean).
+- Releases are tagged from now on; v0.1.0 to v0.5.4 were tagged afterwards (see docs/decisions.md).
+
 ## 0.5.4
 - The preview's surround is dark grey, not black, so the video frame's edges always show (a picture
   fitted into a frame of another shape has visible black bars inside the frame, not everywhere).

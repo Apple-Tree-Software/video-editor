@@ -83,3 +83,20 @@ describe("the editor renders what is configured", () => {
     expect(html({ options: { layout: "stacked" } })).toContain('data-layout="stacked"');
   });
 });
+
+describe("the preview overlay", () => {
+  it("has a layer only when the host draws over the preview, which ignores the pointer until measured", () => {
+    expect(html()).not.toContain("ve-stage__overlay");
+    const out = html({ stageOverlay: () => <span className="safe">SAFE-AREA-MARK</span> });
+    expect(out).toMatch(/ve-stage__screen[\s\S]*<canvas[\s\S]*class="ve-stage__overlay" data-ready="false"/);
+    expect(out).not.toContain("SAFE-AREA-MARK"); // drawn once the picture has been measured, in the browser
+    expect(out).not.toMatch(/ve-stage__overlay"[^>]*style=/); // placed through the CSSOM, not inline styles
+  });
+
+  it("is styled to let the pointer through", async () => {
+    // @ts-ignore -- Node's fs, there under vitest
+    const css = (await import("node:fs")).readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.ve-stage__overlay \{[^}]*pointer-events: none/);
+    expect(css).toMatch(/\.ve-stage__interactive \{ pointer-events: auto/);
+  });
+});

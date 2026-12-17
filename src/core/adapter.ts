@@ -41,6 +41,28 @@ export interface Project {
   timeline: Timeline;
 }
 
+/**
+ * Where the preview's picture is on screen. The overlay layer is sized and placed to match the
+ * picture exactly, so `rect` is the picture inside the layer: `x` and `y` are 0 and `width` and
+ * `height` are the layer's size, in CSS pixels. `scale` is CSS pixels per project pixel, so a point
+ * at project pixel (px, py) is at (px × scale, py × scale) in the layer. The layer also carries it
+ * as the CSS variable `--ve-stage-scale`.
+ */
+export interface StageFrame {
+  rect: { x: number; y: number; width: number; height: number };
+  scale: number;
+  projectWidth: number;
+  projectHeight: number;
+}
+
+/** How `applyProject` puts a project in place of the open one. */
+export interface ApplyProjectOptions {
+  /** One undo step (default): Undo goes back exactly to the project before. `false` replaces the project and clears the history. */
+  asUndoStep?: boolean;
+  /** What the step did, shown on the Undo and Redo buttons' tooltips (for example "Apply template"). */
+  label?: string;
+}
+
 export interface SaveResult {
   /** The host's version marker (for its own conflict checks). Opaque to the editor. */
   version?: string | number;

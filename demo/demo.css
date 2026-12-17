@@ -1,0 +1,7 @@
+body { margin: 0; font-family: system-ui, sans-serif; }
+main { padding: 1rem; }
+video-editor { display: block; --ve-height: 44rem; }
+/* The host's overlay: 10 % in from every edge of the picture, whatever its size or shape. */
+.demo-safe { position: absolute; inset: 10%; outline: 2px dashed #ffd400; outline-offset: -2px; }
+.demo-pin { position: absolute; right: 0.5rem; bottom: 0.5rem; }
+.demo-react-frame { position: absolute; left: 0.25rem; top: 0.25rem; color: #ffd400; font: 12px monospace; }

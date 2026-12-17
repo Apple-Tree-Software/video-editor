@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video editor demo</title>
+  <link rel="stylesheet" href="/dist/styles.css">
+  <link rel="stylesheet" href="/demo/demo.css">
+  <script type="module" src="/dist/element.js"></script>
+  <script type="module" src="/demo/demo.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Video editor demo</h1>
+    <p>A local page for trying the editor. Nothing leaves this browser. The dashed box over the preview is the host's own overlay (a safe zone).</p>
+    <video-editor>
+      <div slot="stage-overlay" class="demo-safe" data-testid="safe">
+        <button type="button" class="ve-stage__interactive demo-pin">Pin</button>
+      </div>
+    </video-editor>
+  </main>
+</body>
+</html>

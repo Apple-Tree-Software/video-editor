@@ -1,10 +1,12 @@
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import type { EditorAdapter, MediaRef, Project } from "../core/adapter";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import type { ApplyProjectOptions, EditorAdapter, MediaRef, Project, StageFrame } from "../core/adapter";
+
+export type { ApplyProjectOptions, StageFrame };
 import { effectsOffered, resolveConfig, type EditorOptions } from "../core/config";
 import { probeUrl } from "../core/capture";
 import { VideoEngine, supportsEditing } from "../core/engine";
 import { createT, type LabelOverrides } from "../core/labels";
-import { initialState, reduce, sizeId } from "../core/state";
+import { containRect, initialState, reduce, sizeId, type ProjectMeta } from "../core/state";
 import { applyLook, applyTransition, takesLook, type LookId, type TransitionId } from "../core/styles";
 import { addStyledTitle, applyTextPreset } from "../core/text";
 import { placeClip, type AddMode } from "../core/edits";
@@ -37,9 +39,27 @@ export interface VideoEditorProps {
   libraryKey?: unknown;
   /** Content at the start of the top bar, before the title (for example a link back to the host's list). */
   barStart?: ReactNode;
+  /**
+   * Drawn over the preview's picture (not its letterbox), for guides such as a network's safe
+   * zones. Rendered into a layer kept exactly over the displayed picture as the editor resizes or
+   * the project's size changes; it ignores the pointer, so the stage still works, but children may
+   * take it back with `pointer-events: auto` (the class `ve-stage__interactive` does that). It
+   * shows over the timeline's preview only, not while a file is being reviewed.
+   */
+  stageOverlay?: (frame: StageFrame) => ReactNode;
+  /** Called whenever the displayed picture moves or changes size, with the overlay layer itself. */
+  onStageFrame?: (frame: StageFrame, layer: HTMLElement) => void;
 }
 
 type Place = { at: number; trackId?: string; clipId?: string | null };
+
+/** A timeline with no tracks gets the standard empty ones, as a new project does. */
+function withTracks(timeline: Timeline): Timeline {
+  return timeline.tracks.length ? timeline : { ...timeline, tracks: emptyTimeline().tracks };
+}
+
+const sameFrame = (a: StageFrame | null, b: StageFrame) =>
+  !!a && a.scale === b.scale && a.projectWidth === b.projectWidth && a.projectHeight === b.projectHeight && a.rect.width === b.rect.width && a.rect.height === b.rect.height;
 
 /**
  * A file on its own in the preview, to look at or listen to before using it, with the same
@@ -117,6 +137,15 @@ function ReviewPlayer({ media, url, onClose }: { media: MediaRef; url: string; o
 export interface VideoEditorHandle {
   getProject: () => Project;
   save: () => Promise<void>;
+  /**
+   * Put `project` (its title, size, frame rate and timeline) in place of the open one without
+   * opening the editor again. The playhead (moved back to the new end if it is past it), the zoom
+   * and the selection (if the clip is still there) stay. One undo step by default, covering the
+   * title, size and frame rate too; `asUndoStep: false` clears the history instead. It counts as an
+   * edit: unsaved, `adapter.onChange`, autosave. The project's `id` stays the open one's. Resolves
+   * once the editor shows it; rejects if the size or frame rate is not a positive number.
+   */
+  applyProject: (project: Project, options?: ApplyProjectOptions) => Promise<void>;
 }
 
 type Saving = "saved" | "dirty" | "saving" | "error";
@@ -136,14 +165,14 @@ export const VideoEditor = forwardRef<VideoEditorHandle, VideoEditorProps>(funct
   );
 });
 
-function Editor({ project, existingExport, exportActions, header, barStart, libraryKey, className, handleRef }: VideoEditorProps & { handleRef: React.Ref<VideoEditorHandle> }) {
+function Editor({ project, existingExport, exportActions, header, barStart, libraryKey, className, stageOverlay, onStageFrame, handleRef }: VideoEditorProps & { handleRef: React.Ref<VideoEditorHandle> }) {
   const { config, adapter, t } = useEditor();
   const cx = useCx();
   const uid = useId();
   const f = config.features;
-  const [state, dispatch] = useReducer(reduce, project.timeline, (tl) => initialState(tl.tracks.length ? tl : { ...tl, tracks: emptyTimeline().tracks }));
-  const [title, setTitle] = useState(project.title);
-  const [size, setSize] = useState({ width: project.width, height: project.height, fps: project.fps });
+  const [state, dispatch] = useReducer(reduce, project, (p) => initialState(withTracks(p.timeline), { title: p.title, width: p.width, height: p.height, fps: p.fps }));
+  const { title } = state.meta;
+  const size = useMemo(() => ({ width: state.meta.width, height: state.meta.height, fps: state.meta.fps }), [state.meta.width, state.meta.height, state.meta.fps]);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [zoom, setZoom] = useState(config.zoom);
@@ -171,8 +200,6 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
   const engine = useRef<VideoEngine | null>(null);
   const liveBefore = useRef<Timeline | null>(null);
   const savedRevision = useRef(0);
-  const metaRevision = useRef(0);
-  const savedMeta = useRef(0);
   const stateRef = useRef(state);
   stateRef.current = state;
   const current = (): Project => ({ id: project.id, title: title.trim() || t("untitled"), ...size, timeline: state.timeline });
@@ -207,14 +234,12 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
   const save = useCallback(async () => {
     if (!adapter.saveProject) return;
     const at = stateRef.current.revision;
-    const meta = metaRevision.current;
     setSaving("saving");
     try {
       await adapter.saveProject(currentRef.current());
       savedRevision.current = at;
-      savedMeta.current = meta;
       setMessage(null);
-      setSaving(stateRef.current.revision === at && metaRevision.current === meta ? "saved" : "dirty");
+      setSaving(stateRef.current.revision === at ? "saved" : "dirty");
     } catch (error) {
       adapter.onError?.(error instanceof Error ? error : new Error(String(error)));
       setSaving("error");
@@ -222,24 +247,47 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
     }
   }, [adapter, t]);
 
-  useImperativeHandle(handleRef, () => ({ getProject: () => currentRef.current(), save }), [save]);
+  // applyProject resolves once the editor has rendered the project it was given.
+  const applied = useRef<{ revision: number; resolve: () => void }[]>([]);
+  useEffect(() => {
+    const waiting = applied.current;
+    applied.current = waiting.filter((w) => w.revision > state.revision);
+    for (const w of waiting) if (w.revision <= state.revision) w.resolve();
+  }, [state.revision]);
+  const applyProject = useCallback((next: Project, options?: ApplyProjectOptions): Promise<void> => {
+    const ok = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+    if (!next || !next.timeline || !ok(next.width) || !ok(next.height) || !ok(next.fps)) {
+      return Promise.reject(new Error("applyProject: the project needs a timeline and a positive width, height and frame rate."));
+    }
+    liveBefore.current = null;
+    stageDrag.current = null;
+    const timeline = withTracks(next.timeline);
+    const meta: ProjectMeta = { title: String(next.title ?? ""), width: Math.round(next.width), height: Math.round(next.height), fps: next.fps };
+    // The playhead stays, moved back to the new end if it is past it.
+    const end = timelineEnd(timeline);
+    if (timeRef.current > end) seekRef.current(end);
+    dispatch({ type: "apply", timeline, meta, asUndoStep: options?.asUndoStep !== false, label: options?.label });
+    return new Promise((resolve) => { applied.current.push({ revision: stateRef.current.revision + 1, resolve }); });
+  }, []);
+
+  useImperativeHandle(handleRef, () => ({ getProject: () => currentRef.current(), save, applyProject }), [save, applyProject]);
 
   useEffect(() => {
-    if (state.revision === 0 && metaRevision.current === 0) return;
+    if (state.revision === 0) return;
     adapter.onChange?.(currentRef.current());
     if (!canSave) return;
-    if (state.revision === savedRevision.current && metaRevision.current === savedMeta.current) return;
+    if (state.revision === savedRevision.current) return;
     setSaving("dirty");
     if (config.autosave === false) return;
     const timer = setTimeout(() => void save(), config.autosave);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.revision, title, size]);
+  }, [state.revision]);
 
   useEffect(() => {
     if (!canSave) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (stateRef.current.revision !== savedRevision.current || metaRevision.current !== savedMeta.current) event.preventDefault();
+      if (stateRef.current.revision !== savedRevision.current) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -390,6 +438,53 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
     setPlaying(false);
     void engine.current?.seek(Math.max(0, Math.min(ms, config.limits.maxDurationMs, MAX_DURATION_MS)));
   }, [config.limits.maxDurationMs]);
+  const seekRef = useRef(seek);
+  seekRef.current = seek;
+  const timeRef = useRef(time);
+  timeRef.current = time;
+
+  // The overlay layer follows the displayed picture: the canvas letterboxes it (object-fit: contain),
+  // so the layer is placed at the picture's offset inside the canvas box. Set through the CSSOM, so a
+  // strict CSP (no inline style attributes) allows it. Measured when the screen or the canvas changes
+  // size (ResizeObserver) and when the project's size changes.
+  const screen = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const [frame, setFrame] = useState<StageFrame | null>(null);
+  const frameRef = useRef<StageFrame | null>(null);
+  const hasOverlay = !!stageOverlay || !!onStageFrame;
+  const onStageFrameRef = useRef(onStageFrame);
+  onStageFrameRef.current = onStageFrame;
+  const measureStage = useCallback(() => {
+    const box = screen.current, c = canvas.current, l = layer.current;
+    if (!box || !c || !l) return;
+    const b = box.getBoundingClientRect();
+    const r = c.getBoundingClientRect();
+    const fit = containRect(r.width, r.height, c.width, c.height);
+    if (!fit.width) return; // hidden (a file is being reviewed): keep the last frame
+    const left = r.left - b.left - box.clientLeft + fit.x;
+    const top = r.top - b.top - box.clientTop + fit.y;
+    l.style.setProperty("left", `${left}px`);
+    l.style.setProperty("top", `${top}px`);
+    l.style.setProperty("width", `${fit.width}px`);
+    l.style.setProperty("height", `${fit.height}px`);
+    l.style.setProperty("--ve-stage-scale", String(fit.scale));
+    const next: StageFrame = { rect: { x: 0, y: 0, width: fit.width, height: fit.height }, scale: fit.scale, projectWidth: c.width, projectHeight: c.height };
+    if (sameFrame(frameRef.current, next)) return;
+    frameRef.current = next;
+    setFrame(next);
+    onStageFrameRef.current?.(next, l);
+  }, []);
+  useLayoutEffect(() => {
+    if (!hasOverlay) return;
+    measureStage();
+  }, [hasOverlay, measureStage, size.width, size.height]);
+  useEffect(() => {
+    if (!hasOverlay || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measureStage());
+    if (screen.current) observer.observe(screen.current);
+    if (canvas.current) observer.observe(canvas.current);
+    return () => observer.disconnect();
+  }, [hasOverlay, measureStage, capable.ok]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -430,7 +525,7 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
         {barStart ? <div className="ve-topbar__start">{barStart}</div> : null}
         {f.projectBar ? (
           <input id={`${uid}-title`} className={`${input} ve-topbar__title`} aria-label={t("projectTitle")} value={title} maxLength={300}
-            onChange={(e) => { setTitle(e.target.value); metaRevision.current += 1; }} />
+            onChange={(e) => dispatch({ type: "meta", meta: { title: e.target.value } })} />
         ) : <span className="ve-topbar__title ve-topbar__title--static">{title}</span>}
         {f.projectBar ? (
           <div className="ve-topbar__group">
@@ -443,7 +538,7 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
                 {config.canvas.sizes.length > 0 ? (
                   <div className={field}>
                     <label htmlFor={`${uid}-size`}>{t("pictureSize")}</label>
-                    <select id={`${uid}-size`} className={input} value={sizeId(size.width, size.height, config.canvas.sizes)} onChange={(e) => { const s = config.canvas.sizes.find((x) => x.id === e.target.value); if (s) { setSize((p) => ({ ...p, width: s.width, height: s.height })); metaRevision.current += 1; } }}>
+                    <select id={`${uid}-size`} className={input} value={sizeId(size.width, size.height, config.canvas.sizes)} onChange={(e) => { const s = config.canvas.sizes.find((x) => x.id === e.target.value); if (s) dispatch({ type: "meta", meta: { width: s.width, height: s.height } }); }}>
                       {sizeId(size.width, size.height, config.canvas.sizes) === "custom" ? <option value="custom">{size.width} × {size.height}</option> : null}
                       {config.canvas.sizes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                     </select>
@@ -452,7 +547,7 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
                 {config.canvas.fpsChoices.length > 0 ? (
                   <div className={field}>
                     <label htmlFor={`${uid}-fps`}>{t("framesPerSecond")}</label>
-                    <select id={`${uid}-fps`} className={input} value={size.fps} onChange={(e) => { setSize((p) => ({ ...p, fps: Number(e.target.value) })); metaRevision.current += 1; }}>
+                    <select id={`${uid}-fps`} className={input} value={size.fps} onChange={(e) => dispatch({ type: "meta", meta: { fps: Number(e.target.value) } })}>
                       {config.canvas.fpsChoices.map((n) => <option key={n} value={n}>{n}</option>)}
                     </select>
                   </div>
@@ -464,8 +559,10 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
         ) : null}
         {f.history ? (
           <div className="ve-topbar__group" role="group" aria-label={t("history")}>
-            <button type="button" className={btn2} onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}>{t("undo")}</button>
-            <button type="button" className={btn2} onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}>{t("redo")}</button>
+            <button type="button" className={btn2} onClick={() => dispatch({ type: "undo" })} disabled={state.past.length === 0}
+              title={state.past[state.past.length - 1]?.label ? t("undoNamed", { name: state.past[state.past.length - 1]!.label! }) : undefined}>{t("undo")}</button>
+            <button type="button" className={btn2} onClick={() => dispatch({ type: "redo" })} disabled={state.future.length === 0}
+              title={state.future[0]?.label ? t("redoNamed", { name: state.future[0].label }) : undefined}>{t("redo")}</button>
           </div>
         ) : null}
         {canSave ? (
@@ -496,11 +593,12 @@ function Editor({ project, existingExport, exportActions, header, barStart, libr
               <ReviewPlayer key={review.ref} media={review} url={review.url ?? adapter.mediaUrl({ ref: review.ref, kind: review.kind, name: review.name ?? review.ref })} onClose={() => setReview(null)} />
             </>
           ) : null}
-          <div className="ve-stage__screen" hidden={!!review}>
+          <div ref={screen} className="ve-stage__screen" hidden={!!review}>
             <canvas ref={canvas} className="ve-stage__canvas" width={size.width} height={size.height} role="img" aria-label={t("previewAt", { time: formatTime(time) })}
               onPointerDown={stageDown} onPointerMove={stageMove} onPointerUp={stageUp} onPointerCancel={stageUp} />
             {guides?.v ? <span className="ve-guide ve-guide--v" aria-hidden="true" /> : null}
             {guides?.h ? <span className="ve-guide ve-guide--h" aria-hidden="true" /> : null}
+            {hasOverlay ? <div ref={layer} className="ve-stage__overlay" data-ready={frame ? "true" : "false"}>{frame && stageOverlay ? stageOverlay(frame) : null}</div> : null}
           </div>
           <div className="ve-transport" role="group" aria-label={t("playback")} hidden={!!review}>
             <button type="button" className={`${btn2} ve-icon-button`} onClick={() => seek(0)} aria-label={t("toStart")} title={t("toStart")}><Icon d="M6 5v14M18 6l-9 6 9 6z" /></button>

@@ -9,12 +9,18 @@ An embeddable browser video editor. Record from the camera, screen or microphone
 
 Browsers: current Chrome, Edge, Firefox. Safari cannot yet make the finished video (no canvas filters or WebM recording); the editor says so.
 
+> **Export runs in real time.** The finished video (WebM, recorded with `MediaRecorder` from the
+> preview canvas) takes as long to make as the video lasts, and the tab must stay **open, visible and
+> in the foreground** for the whole export: a hidden or backgrounded tab slows or stops the browser's
+> drawing, and the recording is spoilt. A ten-minute video takes ten minutes. Long videos are better
+> rendered on a server from the saved project (`schema/timeline.schema.json`).
+
 ## Install
 
 ```bash
 npm install @boxkutter/video-editor
 # or straight from the repository (the `prepare` script builds it):
-npm install github:boxkutter/video-editor#v0.2.0
+npm install github:boxkutter/video-editor#v0.6.0
 ```
 
 It is published to GitHub Packages. Add to your `.npmrc`:
@@ -60,6 +66,18 @@ import "@boxkutter/video-editor/styles.css";
 ```
 
 Set properties, not attributes. It renders in the light DOM so your CSS variables and `styles.css` apply normally.
+
+| Member | |
+|---|---|
+| `adapter`, `project`, `options`, `labels` | Properties. Setting `project` opens it afresh (new history). |
+| `getProject(): Project \| null` | The project as it is now. |
+| `save(): Promise<void>` | Save now through the adapter. |
+| `applyProject(project: Project, options?: { asUndoStep?: boolean; label?: string }): Promise<void>` | Change the open project in place (see [Changing the open project](#changing-the-open-project)). |
+| `stageOverlayLayer: HTMLElement \| null` | The layer over the preview's picture; append your own overlay content to it. |
+| `stageFrame: StageFrame \| null` | Where the picture is now. |
+| children with `slot="stage-overlay"` | Moved into the overlay layer when the element connects. |
+| event `ve-change` | `detail`: the project, after every change. |
+| event `ve-stage-frame` | `detail`: a `StageFrame`, whenever the picture moves or changes size. |
 
 ## Core (any UI)
 
@@ -121,11 +139,85 @@ in one column.
 - **Looks and transitions:** an Effects tab offers ready-made looks and fades (`LOOKS`, `TRANSITIONS`, `applyLook`, `applyTransition` in the core), dropped onto a clip. They only set a clip's effects and fades.
 - **Titles:** `options.text` takes `fonts` (`FontChoice`: `id`, `label`, CSS `family`, `category`; load the fonts yourself, for example self-hosted web fonts: the editor waits for each before drawing and before an export), `presets` (`TextPreset`) and `colours` (`NamedColour`). Defaults use system fonts only.
 - **Extra UI:** `header` (above the editor), `barStart` (at the start of the top bar, before the title: a link back to your list, say) and `exportActions(media, project)` (after the video is made, for "use in a course" style buttons).
-- **Imperative:** `ref` gives `getProject()` and `save()`.
+- **Imperative:** `ref` gives a `VideoEditorHandle`: `getProject()`, `save()` and `applyProject(project, options?)`.
+
+## API
+
+```ts
+interface VideoEditorHandle {
+  getProject(): Project;
+  save(): Promise<void>;
+  applyProject(project: Project, options?: ApplyProjectOptions): Promise<void>;
+}
+interface ApplyProjectOptions { asUndoStep?: boolean; label?: string }
+
+// <VideoEditor> props, besides project, adapter, options, labels, classNames, className,
+// exportActions, existingExport, header, barStart and libraryKey:
+stageOverlay?: (frame: StageFrame) => ReactNode;
+onStageFrame?: (frame: StageFrame, layer: HTMLElement) => void;
+
+interface StageFrame {
+  rect: { x: number; y: number; width: number; height: number }; // the picture in the layer, CSS px (x, y are 0)
+  scale: number;          // CSS px per project pixel
+  projectWidth: number;
+  projectHeight: number;
+}
+```
+
+`StageFrame` and `ApplyProjectOptions` are exported from the core (`@boxkutter/video-editor`) as well as from `/react` and `/element`.
+
+### Drawing over the preview
+
+`stageOverlay` draws your own content (safe zones for a social network, a grid, a watermark preview)
+over the preview's **picture**, not its letterbox. The editor renders it into a layer
+(`.ve-stage__overlay`) that it keeps exactly over the displayed picture: placed again when the editor
+or the page resizes (a `ResizeObserver`, no polling) and when the project's size changes. Inside the
+layer, percentages and `inset` are fractions of the picture, and a project pixel (px, py) is at
+(px × `scale`, py × `scale`); the layer also carries `--ve-stage-scale` for CSS.
+
+```tsx
+<VideoEditor {...props} stageOverlay={(frame) => <div className="my-safe-zone" />} />
+/* .my-safe-zone { position: absolute; inset: 8% 6% 20% 6%; outline: 2px dashed gold; } */
+```
+
+The layer ignores the pointer (`pointer-events: none`), so clicking and dragging titles on the stage
+works through it. A child that needs the pointer takes it back with `pointer-events: auto`, or the
+class `ve-stage__interactive`. The layer is placed through the CSSOM, never with inline `style`
+attributes, so it works under a strict Content-Security-Policy (`style-src 'self'`). It is not
+shown while a file is being reviewed in the preview. `onStageFrame` is called with each new frame and
+the layer element, for hosts that draw imperatively.
+
+With the web component, give the element children with `slot="stage-overlay"` (they are moved into
+the layer), or append to `el.stageOverlayLayer`; listen for `ve-stage-frame` for the numbers.
+
+```html
+<video-editor>
+  <div slot="stage-overlay" class="my-safe-zone"></div>
+</video-editor>
+```
+
+### Changing the open project
+
+`applyProject(project, { asUndoStep, label })` puts a project (its title, size, frame rate and
+timeline) in place of the open one without opening the editor again: for applying a template, a
+resize to another format, or a project your server has changed. The playhead stays (moved back to
+the new end if it was past it), as do the zoom and the selection where the clip still exists.
+
+- `asUndoStep: true` (default): **one** undo step. Undo goes back exactly to the project before,
+  title, size and frame rate included; Redo applies it again. `label` shows on the Undo and Redo
+  buttons' tooltips ("Undo: Apply template").
+- `asUndoStep: false`: replace the project and clear the undo history.
+
+Either way it is an edit: the project is unsaved, `adapter.onChange` and `ve-change` fire, and
+autosave saves it. The project's `id` stays the open one's (to open another stored project, change the
+component's `key` or set the element's `project`). The promise resolves once the editor shows the new
+project, and rejects if the width, height or frame rate is not a positive number. Changing the title,
+size or frame rate from the editor's own settings is saved but is not an undo step, as before; undoing
+a clip edit never undoes a rename.
 
 ## Limits
 
-- Making the video takes as long as the video lasts and needs the tab open and visible.
+- Making the video runs in real time: it takes as long as the video lasts and needs the tab open, visible and in the foreground throughout (see the note at the top). Render long videos on a server.
 - Output is WebM where the browser supports it. Messages from the engine itself (for example "Export cancelled.") are English.
 - Media files are not validated by the package; validate on your server (type, size, malware scan). Your server should also validate the saved timeline against the schema.
 
@@ -134,6 +226,9 @@ in one column.
 ```bash
 npm install
 npm run typecheck && npm test && npm run build
+npm run browser-check   # headless Chromium on demo/ under a strict CSP (npx playwright install chromium once)
 ```
+
+`node demo/serve.mjs` serves the demo page (the web component) at http://127.0.0.1:8080/.
 
 Release: bump `version`, run the checks (`npm run typecheck && npm test && npm run build`), tag `vX.Y.Z`, push the tag, then `npm publish` from this machine (there is no hosted CI). Apps in the stack vendor `dist/` instead.

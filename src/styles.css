@@ -218,6 +218,12 @@
 /* --- Moving things on the preview; reviewing a file there. ---------------------------------------- */
 .ve-stage__screen { position: relative; }
 .ve-stage__canvas { touch-action: none; }
+/* The host's overlay (stageOverlay): placed over the displayed picture by the editor (through the
+   CSSOM: left, top, width, height and --ve-stage-scale). It ignores the pointer; a child that wants
+   it back sets pointer-events: auto, or takes the class ve-stage__interactive. */
+.ve-stage__overlay { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+.ve-stage__overlay[data-ready="false"] { visibility: hidden; }
+.ve-stage__overlay .ve-stage__interactive { pointer-events: auto; }
 .ve-guide { position: absolute; pointer-events: none; background: var(--ve-focus); opacity: 0.85; z-index: 2; }
 .ve-guide--v { top: 0; bottom: 0; left: 50%; width: 1px; }
 .ve-guide--h { left: 0; right: 0; top: 50%; height: 1px; }

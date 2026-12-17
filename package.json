@@ -1,6 +1,6 @@
 {
   "name": "@boxkutter/video-editor",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "description": "An embeddable, configurable browser video editor: record or upload, trim, crop, titles, effects and a timeline. Framework-free core, React UI and a web component.",
   "license": "UNLICENSED",
   "private": false,
@@ -39,6 +39,7 @@
     "build": "tsup && cp src/styles.css dist/styles.css",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "browser-check": "node demo/check.mjs",
     "prepare": "npm run build",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
@@ -57,11 +58,12 @@
   "devDependencies": {
     "@types/react": "19.1.17",
     "@types/react-dom": "19.1.11",
+    "playwright": "1.66.0",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "tsup": "8.5.0",
     "typescript": "5.9.2",
-    "vitest": "3.2.7"
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
