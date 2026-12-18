@@ -17,17 +17,15 @@ Browsers: current Chrome, Edge, Firefox. Safari cannot yet make the finished vid
 
 ## Install
 
-```bash
-npm install @boxkutter/video-editor
-# or straight from the repository (the `prepare` script builds it):
-npm install github:boxkutter/video-editor#v0.6.0
-```
+It is not published to a registry: apps in the stack vendor a build of a release tag (`vX.Y.Z`; current 0.7.0).
 
-It is published to GitHub Packages. Add to your `.npmrc`:
+- **A bundled app** (React, Next.js): `npm pack` at the tag, put the tarball in the app's `vendor/` and depend on
+  `"@boxkutter/video-editor": "file:vendor/boxkutter-video-editor-0.7.0.tgz"`. Or install from the repository
+  (`npm install github:Apple-Tree-Software/video-editor#v0.7.0`; the `prepare` script builds it).
+- **A server-rendered app**: copy `element.js` and `styles.css` from `dist/` unchanged into `server/app/web/static/vendor/video-editor/`, with a `README.md` there
+  naming the version, tag and commit.
 
-```text
-@boxkutter:registry=https://npm.pkg.github.com
-```
+Used by Frame (the in-browser editor, a copy of 0.6.0) and Pulse and the social kit (tarball 0.7.0).
 
 React is an optional peer dependency (needed only for `/react`).
 
@@ -231,4 +229,4 @@ npm run browser-check   # headless Chromium on demo/ under a strict CSP (npx pla
 
 `node demo/serve.mjs` serves the demo page (the web component) at http://127.0.0.1:8080/.
 
-Release: bump `version`, run the checks (`npm run typecheck && npm test && npm run build`), tag `vX.Y.Z`, push the tag, then `npm publish` from this machine (there is no hosted CI). Apps in the stack vendor `dist/` instead.
+`~/Code/stack/bin/check video-editor` runs typecheck, tests and build. Release: bump `version`, run the checks, tag `vX.Y.Z` and push the tag (there is no hosted CI); apps then vendor it as in Install.
