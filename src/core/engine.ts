@@ -10,7 +10,7 @@
  */
 
 import { DEFAULT_FONT_FAMILY, fontFaceRequests, revealLines, textFrame, type FontChoice } from "./text";
-import { activeClips, assetOf, clipEnd, fadeFactor, filterString, sourceTime, timelineEnd, type Asset, type Clip, type Timeline, type TextStyle, type Track } from "./timeline";
+import { activeClips, assetOf, clipEnd, clipsToLoad, fadeFactor, filterString, sourceTime, timelineEnd, type Asset, type Clip, type Timeline, type TextStyle, type Track } from "./timeline";
 
 export interface Canvasish {
   width: number;
@@ -275,6 +275,15 @@ export class VideoEngine {
   }
 
   private syncMedia(t: number, playing: boolean): void {
+    if (playing) {
+      // Media for the clips showing now or soon: a clip further along (the second half of a split, the next shot) has no
+      // element until then, and without one it would play (and export) as black and silent.
+      for (const clip of clipsToLoad(this.timeline, t, LOOKAHEAD_MS)) {
+        const fresh = !this.elements.has(clip.id);
+        const el = this.element(clip);
+        if (fresh && el && clip.start_ms > t) void seeked(el, sourceTime(clip, clip.start_ms) / 1000);
+      }
+    }
     for (const [id, el] of this.elements) {
       const found = this.timeline.tracks.flatMap((tr) => tr.clips.map((clip) => ({ clip, track: tr }))).find((x) => x.clip.id === id);
       if (!found) continue;
@@ -428,7 +437,7 @@ export class VideoEngine {
   }
 }
 
-function seeked(el: HTMLVideoElement, seconds: number): Promise<void> {
+function seeked(el: HTMLMediaElement, seconds: number): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
       el.removeEventListener("seeked", done);

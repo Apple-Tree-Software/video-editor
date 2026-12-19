@@ -6,6 +6,7 @@ import {
   alignClip,
   closeGaps,
   clipEnd,
+  clipsToLoad,
   duplicateClip,
   emptyTimeline,
   fadeFactor,
@@ -98,6 +99,16 @@ describe("trimming and splitting", () => {
     expect(first.duration_ms).toBe(4000);
     expect(second).toMatchObject({ start_ms: 4000, duration_ms: 6000, in_ms: 4000 });
     expect(clipEnd(second)).toBe(timelineEnd(timeline));
+  });
+
+  it("has the second half's media loaded shortly before it plays, not only what shows now", () => {
+    const { timeline, clipId } = withVideo();
+    const cut = splitClip(timeline, clipId, 4000)!;
+    const ids = (at: number) => clipsToLoad(cut.timeline, at, 2000).map((c) => c.id);
+    expect(ids(0)).toEqual([clipId]);
+    expect(ids(2500)).toEqual([clipId, cut.clipId]);
+    expect(ids(5000)).toEqual([cut.clipId]);
+    expect(ids(10_000)).toEqual([]);
   });
 
   it("does not split at the very edge", () => {

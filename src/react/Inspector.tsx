@@ -208,7 +208,7 @@ export function Inspector({ timeline, track, clip, playhead, frame, onChange, on
           {effects.map((type) => {
             const spec = EFFECTS[type];
             const current = clip.effects.find((e) => e.type === type)?.amount ?? spec.neutral;
-            return range(t(`effect_${type}`), current, spec.min, spec.max, spec.step, (n) => setEffect(timeline, clip.id, { type, amount: n }), (n) => (n === spec.neutral ? t("effectOff") : `${n}${spec.unit}`));
+            return range(t(`effect_${type}`), current, spec.min, spec.max, spec.step, (n) => setEffect(timeline, clip.id, { type, amount: n }), (n) => (n === spec.neutral ? t("effectOff") : spec.unit === "" && spec.max === 1 ? `${Math.round(n * 100)}%` : `${n}${spec.unit}`));
           })}
         </fieldset>
       ) : null}

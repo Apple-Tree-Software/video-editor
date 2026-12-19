@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+- **A later clip plays and exports with its picture.** Playing (and so exporting) now loads the media of the clips showing
+  or starting within two seconds as it goes (`clipsToLoad` in the core), each ready at its first picture. Before, only the
+  clips near the playhead when Play was pressed had media, so a clip further along (the second half of a split, the next
+  shot) played and exported as black and silent.
+- Effect strengths from 0 to 1 (black and white, warm tone, invert) read as percentages ("Warm tone: 40%"), like the rest.
+
 ## 0.7.0
 - **Fonts as files.** `FontChoice.faces` (`{ url, weight?, style? }[]`): the editor registers one FontFace per same-origin file
   under the first family of `family` (the stack's font library declares `bf-<slug>`), loads it when a title first uses it and

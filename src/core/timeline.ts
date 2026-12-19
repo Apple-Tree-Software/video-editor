@@ -453,6 +453,13 @@ export function activeClips(timeline: Timeline, at: number): { track: Track; cli
   return out;
 }
 
+/** The clips with media to have ready at a moment: those showing or sounding, and those starting within `ahead` ms. */
+export function clipsToLoad(timeline: Timeline, at: number, ahead: number): Clip[] {
+  const out: Clip[] = [];
+  for (const t of timeline.tracks) for (const clip of t.clips) if (clipEnd(clip) > at && clip.start_ms - at < ahead) out.push(clip);
+  return out;
+}
+
 /** Where on the source a clip is at a moment on the timeline (ms). */
 export function sourceTime(clip: Clip, at: number): number {
   return (clip.in_ms ?? 0) + (at - clip.start_ms) * (clip.speed ?? 1);
