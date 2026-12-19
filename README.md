@@ -17,15 +17,15 @@ Browsers: current Chrome, Edge, Firefox. Safari cannot yet make the finished vid
 
 ## Install
 
-It is not published to a registry: apps in the stack vendor a build of a release tag (`vX.Y.Z`; current 0.7.0).
+It is not published to a registry: apps in the stack vendor a build of a release tag (`vX.Y.Z`; current 0.7.1).
 
 - **A bundled app** (React, Next.js): `npm pack` at the tag, put the tarball in the app's `vendor/` and depend on
-  `"@boxkutter/video-editor": "file:vendor/boxkutter-video-editor-0.7.0.tgz"`. Or install from the repository
-  (`npm install github:Apple-Tree-Software/video-editor#v0.7.0`; the `prepare` script builds it).
+  `"@boxkutter/video-editor": "file:vendor/boxkutter-video-editor-0.7.1.tgz"`. Or install from the repository
+  (`npm install github:Apple-Tree-Software/video-editor#v0.7.1`; the `prepare` script builds it).
 - **A server-rendered app**: copy `element.js` and `styles.css` from `dist/` unchanged into `server/app/web/static/vendor/video-editor/`, with a `README.md` there
   naming the version, tag and commit.
 
-Used by Frame (the in-browser editor, a copy of 0.6.0) and Pulse and the social kit (tarball 0.7.0).
+Used by Frame (the in-browser editor, a copy of 0.7.1), Pulse and the social kit (tarball 0.7.1).
 
 React is an optional peer dependency (needed only for `/react`).
 
